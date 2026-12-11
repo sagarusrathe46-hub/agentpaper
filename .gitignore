@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+tsconfig.tsbuildinfo
+
+# Local SQLite database & runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local environment files & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+credentials*.json
+service-account*.json
+
+# Testing & logs
+coverage/
+*.log
+npm-debug.log*
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
