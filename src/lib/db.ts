@@ -9,6 +9,10 @@ function resolveDbPath(): string {
   if (process.env.AGENTPAPER_DB_PATH) {
     return process.env.AGENTPAPER_DB_PATH;
   }
+  // Vercel serverless functions have a read-only filesystem except /tmp
+  if (process.env.VERCEL) {
+    return path.join('/tmp', 'agentpaper.db');
+  }
   return path.join(process.cwd(), 'data', 'agentpaper.db');
 }
 
