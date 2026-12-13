@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeftRight, LayoutDashboard, LogOut, Menu, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, LayoutDashboard, LogOut, Menu, Plus, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 import { PaperBrandMark } from './PaperBrandMark';
 
@@ -108,6 +108,20 @@ export function Navbar() {
                 <LayoutDashboard className="h-4 w-4" />
                 Dashboard
               </Link>
+
+              {user.isAdmin && (
+                <Link
+                  href="/admin"
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border-[1.5px] px-3 py-2 text-sm font-semibold transition-colors ${
+                    pathname?.startsWith('/admin')
+                      ? 'border-[#252525] bg-[#FFE58A] text-[#252525]'
+                      : 'border-[#252525]/20 bg-white text-[#252525] hover:border-[#252525]'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4 text-[#4788F5]" />
+                  Admin
+                </Link>
+              )}
 
               {user.activeRole === 'developer' ? (
                 <Link
@@ -215,6 +229,15 @@ export function Navbar() {
                     >
                       Dashboard
                     </Link>
+                    {user.isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setMobileOpen(false)}
+                        className="rounded-lg border border-[#252525]/20 bg-[#B9D9FF] px-3 py-2.5 text-center text-sm font-semibold text-[#252525]"
+                      >
+                        Admin Panel
+                      </Link>
+                    )}
                     <Link
                       href="/post-task"
                       onClick={() => setMobileOpen(false)}

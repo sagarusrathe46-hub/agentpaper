@@ -11,6 +11,6 @@ export default async function DashboardPage() {
     redirect('/login?next=/dashboard');
   }
 
-  const data = getDashboardData(user.id);
+  const data = await getDashboardData(user.id);
   return <DashboardClient initialUser={user} initialData={data} />;
 }

@@ -5,14 +5,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
+  BarChart3,
   Bookmark,
   Briefcase,
   CheckCircle2,
+  Crown,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
   Inbox,
+  Lock,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -23,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { AuthenticatedUser } from '@/lib/auth';
 import { CONTACT_CHANNELS, type ContactInfo } from '@/lib/constants';
+import { formatINR } from '@/lib/currency';
 import type { DashboardData, DashboardPostedTask } from '@/lib/dashboard';
 import { AgentCard } from './AgentCard';
 import { useAuth } from './AuthProvider';
@@ -40,8 +44,9 @@ export function DashboardClient({
 
   const [data, setData] = useState<DashboardData>(initialData);
   const [clientTab, setClientTab] = useState<'tasks' | 'saved' | 'inquiries' | 'profile'>('tasks');
-  const [devTab, setDevTab] = useState<'agents' | 'inquiries' | 'proposals' | 'profile'>('agents');
+  const [devTab, setDevTab] = useState<'agents' | 'inquiries' | 'proposals' | 'analytics' | 'profile'>('agents');
   const [switching, setSwitching] = useState(false);
+  const [devActionError, setDevActionError] = useState('');
 
   // Task editing state
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -79,6 +84,11 @@ export function DashboardClient({
         listedAgents: payload.listedAgents,
         receivedInquiries: payload.receivedInquiries,
         submittedProposals: payload.submittedProposals,
+        subscription: payload.subscription,
+        analytics: payload.analytics,
+        payments: payload.payments,
+        featuredPlacements: payload.featuredPlacements,
+        paymentSettings: payload.paymentSettings,
       });
     }
   };
@@ -134,6 +144,7 @@ export function DashboardClient({
   };
 
   const toggleAgentStatus = async (agentId: string, currentStatus: string) => {
+    setDevActionError('');
     const nextStatus = currentStatus === 'published' ? 'paused' : 'published';
     const res = await fetch(`/api/agents/${agentId}`, {
       method: 'PATCH',
@@ -142,6 +153,9 @@ export function DashboardClient({
     });
     if (res.ok) {
       await refreshDashboard();
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setDevActionError(err.error ?? 'Could not update agent status.');
     }
   };
 
@@ -607,13 +621,78 @@ export function DashboardClient({
         </div>
       ) : (
         /* DEVELOPER DASHBOARD */
-        <div className="mt-8">
+        <div className="mt-8 space-y-6">
+          {/* Subscription & Allowance Overview Banner */}
+          <div className="paper-card flex flex-col justify-between gap-4 rounded-2xl bg-white p-5 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`font-mono-label inline-flex items-center gap-1 rounded-full border border-[#252525]/20 px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                    data.subscription.isPremium ? 'bg-[#B9D9FF]' : 'bg-[#FFE58A]'
+                  }`}
+                >
+                  {data.subscription.isPremium && <Crown className="h-3 w-3" />}
+                  {data.subscription.isPremium ? 'Premium Plan' : 'Free Plan'}
+                </span>
+                <span className="text-xs font-semibold text-[#252525]/75">
+                  {data.subscription.publishedCount} / {data.subscription.limit} active agents published ({data.subscription.remaining} remaining)
+                </span>
+                {data.subscription.expiryDate && (
+                  <span className="text-xs text-[#252525]/55">
+                    · {data.subscription.isPremium ? 'Renews' : 'Expired'}{' '}
+                    {new Date(data.subscription.expiryDate).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                    })}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 h-2 w-full max-w-md overflow-hidden rounded-full border border-[#252525]/15 bg-[#FAFAF5]">
+                <div
+                  className="h-full bg-[#4788F5]"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (data.subscription.publishedCount /
+                          Math.max(1, data.subscription.limit)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/dashboard/billing"
+                className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#252525] bg-[#FFE58A] px-4 py-2 text-xs font-bold text-[#252525] shadow-[2px_2px_0px_#252525]"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                {data.subscription.isPremium
+                  ? 'Plan, Billing & Promotions'
+                  : `Upgrade to Premium (${formatINR(data.paymentSettings.premiumPrice)})`}
+              </Link>
+            </div>
+          </div>
+
+          {devActionError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700">
+              <span>{devActionError}</span>
+              <Link href="/dashboard/billing" className="font-bold underline">
+                Manage Plan &amp; Billing →
+              </Link>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252525]/12 pb-3">
             <div className="flex flex-wrap gap-2">
               {[
                 { id: 'agents', label: `My Agents (${data.listedAgents.length})`, icon: Sparkles },
                 { id: 'inquiries', label: `Client Inquiries (${data.receivedInquiries.length})`, icon: Inbox },
                 { id: 'proposals', label: `My Proposals (${data.submittedProposals.length})`, icon: Send },
+                { id: 'analytics', label: 'Analytics & Plan', icon: BarChart3 },
                 { id: 'profile', label: 'Developer Profile & Contacts', icon: User },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -697,6 +776,12 @@ export function DashboardClient({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href="/dashboard/billing"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#252525]/20 bg-[#FFE58A]/70 px-3 py-2 text-xs font-semibold hover:border-[#252525]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" /> Feature / Promote
+                        </Link>
                         <Link
                           href={`/list-agent?edit=${agent.id}`}
                           className="inline-flex items-center gap-1 rounded-lg border border-[#252525]/20 bg-white px-3 py-2 text-xs font-semibold hover:border-[#252525]"
@@ -827,6 +912,107 @@ export function DashboardClient({
                       </p>
                     </div>
                   ))
+                )}
+              </div>
+            )}
+
+            {devTab === 'analytics' && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div className="paper-card rounded-2xl bg-white p-4">
+                    <span className="text-xs text-[#252525]/60">Total Agents</span>
+                    <p className="mt-1 text-2xl font-extrabold text-[#252525]">
+                      {data.analytics.totalAgents}
+                    </p>
+                  </div>
+                  <div className="paper-card rounded-2xl bg-white p-4">
+                    <span className="text-xs text-[#252525]/60">Published</span>
+                    <p className="mt-1 text-2xl font-extrabold text-[#252525]">
+                      {data.analytics.publishedAgents}
+                    </p>
+                  </div>
+                  <div className="paper-card rounded-2xl bg-white p-4">
+                    <span className="text-xs text-[#252525]/60">Customer Inquiries</span>
+                    <p className="mt-1 text-2xl font-extrabold text-[#252525]">
+                      {data.analytics.totalInquiries}
+                    </p>
+                  </div>
+                  <div className="paper-card rounded-2xl bg-white p-4">
+                    <span className="text-xs text-[#252525]/60">Proposals Sent</span>
+                    <p className="mt-1 text-2xl font-extrabold text-[#252525]">
+                      {data.analytics.totalProposals}
+                    </p>
+                  </div>
+                </div>
+
+                {!data.analytics.advancedUnlocked ? (
+                  <div className="paper-card-crisp rounded-2xl bg-[#FAFAF5] p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="flex items-center gap-1.5 text-sm font-bold text-[#252525]">
+                          <Lock className="h-4 w-4 text-[#4788F5]" />
+                          Advanced Analytics Locked (Premium Only)
+                        </p>
+                        <p className="mt-1 text-xs text-[#252525]/70">
+                          Upgrade to Premium ({formatINR(data.paymentSettings.premiumPrice)} / {data.paymentSettings.subscriptionDuration} days) to unlock agent profile view tracking, inquiry conversion rate, and per-agent performance breakdown.
+                        </p>
+                      </div>
+                      <Link
+                        href="/dashboard/billing"
+                        className="rounded-xl border-[1.5px] border-[#252525] bg-[#4788F5] px-4 py-2.5 text-xs font-bold text-white shadow-[2px_2px_0px_#252525]"
+                      >
+                        Upgrade to Premium
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="paper-card-crisp rounded-2xl bg-white p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h3 className="flex items-center gap-1.5 text-base font-bold text-[#252525]">
+                        <Crown className="h-4 w-4 text-[#4788F5]" />
+                        Advanced Analytics
+                      </h3>
+                      <div className="flex gap-4 text-xs font-bold">
+                        <span>Total Views: {data.analytics.totalViews}</span>
+                        <span>Conversion Rate: {data.analytics.conversionRatePct}%</span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#252525]/15 text-[#252525]/60">
+                            <th className="py-2 pr-3">Agent</th>
+                            <th className="py-2 pr-3">Views</th>
+                            <th className="py-2 pr-3">Inquiries</th>
+                            <th className="py-2 pr-3">Verified Reviews</th>
+                            <th className="py-2">Boost Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#252525]/10">
+                          {data.analytics.perAgent.map((row) => (
+                            <tr key={row.id}>
+                              <td className="py-2.5 pr-3 font-bold">
+                                <Link href={`/agents/${row.slug}`} className="hover:text-[#4788F5]">
+                                  {row.name}
+                                </Link>
+                              </td>
+                              <td className="py-2.5 pr-3">{row.viewsCount}</td>
+                              <td className="py-2.5 pr-3">{row.inquiryCount}</td>
+                              <td className="py-2.5 pr-3">{row.reviewCount}</td>
+                              <td className="py-2.5">
+                                {row.featured
+                                  ? 'Featured'
+                                  : row.promoted
+                                    ? 'Promoted'
+                                    : 'Standard'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 )}
               </div>
             )}

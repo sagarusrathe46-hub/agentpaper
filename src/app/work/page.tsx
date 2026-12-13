@@ -5,9 +5,8 @@ import { WorkMarketplaceClient } from '@/components/WorkMarketplaceClient';
 export const dynamic = 'force-dynamic';
 
 export default async function WorkPage() {
-  const tasks = listTasks();
-  const user = await getSessionUser();
-  const myAgents = user ? listDeveloperAgents(user.id) : [];
+  const [tasks, user] = await Promise.all([listTasks(), getSessionUser()]);
+  const myAgents = user ? await listDeveloperAgents(user.id) : [];
 
   return <WorkMarketplaceClient initialTasks={tasks} myAgents={myAgents} />;
 }

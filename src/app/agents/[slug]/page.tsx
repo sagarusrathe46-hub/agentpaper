@@ -12,7 +12,7 @@ export default async function AgentDetailPage({
 }) {
   const { slug } = await params;
   const user = await getSessionUser();
-  const detail = getAgentDetail(slug, user?.id ?? null);
+  const detail = await getAgentDetail(slug, user?.id ?? null);
 
   if (!detail) {
     notFound();

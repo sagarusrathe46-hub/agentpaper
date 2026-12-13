@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get('q') ?? undefined;
   const category = searchParams.get('category') ?? undefined;
-  const tasks = listTasks({ q, category });
+  const tasks = await listTasks({ q, category });
   return NextResponse.json({ tasks });
 }
 
@@ -38,15 +38,14 @@ export async function POST(req: Request) {
   const d = parsed.data;
   const id = `tsk_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  const db = getDb();
+  const db = await getDb();
 
-  db.prepare(
+  await db.run(
     `INSERT INTO tasks (
       id, client_id, title, description, category, expected_deliverables,
       budget_range, desired_deadline, required_skills_json, reference_links_json,
       contact_preference, contact_handle, status, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, ?, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, ?, ?)`,
     id,
     user.id,
     d.title,
@@ -63,6 +62,7 @@ export async function POST(req: Request) {
     now
   );
 
-  const created = listTasks().find((t) => t.id === id);
+  const allTasks = await listTasks();
+  const created = allTasks.find((t) => t.id === id);
   return NextResponse.json({ task: created }, { status: 201 });
 }

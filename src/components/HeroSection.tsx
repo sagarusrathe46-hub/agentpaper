@@ -168,7 +168,7 @@ export function HeroSection() {
                     <p className="text-[10px] text-[#252525]/65">Direct dev quotes</p>
                   </div>
                   <div className="rounded-lg border border-[#252525]/12 bg-[#F4FBE4] p-2.5">
-                    <p className="text-[11px] font-bold text-[#252525]">$0 Fee</p>
+                    <p className="text-[11px] font-bold text-[#252525]">₹0 Fee</p>
                     <p className="text-[10px] text-[#252525]/65">Pay builder directly</p>
                   </div>
                 </div>

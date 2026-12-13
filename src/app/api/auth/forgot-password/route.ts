@@ -13,14 +13,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const db = getDb();
-  const user = db
-    .prepare('SELECT id FROM users WHERE email = ?')
-    .get(parsed.data.email) as { id: string } | undefined;
+  const db = await getDb();
+  const user = await db.get<{ id: string }>(
+    'SELECT id FROM users WHERE email = ?',
+    parsed.data.email
+  );
 
   let devResetUrl: string | undefined;
   if (user) {
-    const { rawToken } = createPasswordResetToken(user.id);
+    const { rawToken } = await createPasswordResetToken(user.id);
     if (process.env.NODE_ENV !== 'production') {
       devResetUrl = `/reset-password?token=${rawToken}`;
     }

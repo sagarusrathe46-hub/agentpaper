@@ -3,13 +3,24 @@ import bcrypt from 'bcryptjs';
 import { getDb } from './db';
 
 let seeded = false;
+let seedPromise: Promise<void> | null = null;
 
-export function ensureSeedData(): void {
+export async function ensureSeedData(): Promise<void> {
   if (seeded) return;
-  const db = getDb();
+  if (seedPromise) return seedPromise;
 
-  const row = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
-  if (row.count > 0) {
+  seedPromise = runSeed().finally(() => {
+    seedPromise = null;
+  });
+  return seedPromise;
+}
+
+async function runSeed(): Promise<void> {
+  if (seeded) return;
+  const db = await getDb();
+
+  const row = await db.get<{ count: number }>('SELECT COUNT(*) as count FROM users');
+  if (Number(row?.count ?? 0) > 0) {
     seeded = true;
     return;
   }
@@ -27,158 +38,156 @@ export function ensureSeedData(): void {
   const dev4 = 'dev_lucas_m';
   const client1 = 'client_studio_north';
 
-  const insertUser = db.prepare(`
-    INSERT INTO users (
+  const insertUserSql = `
+    INSERT OR IGNORE INTO users (
       id, email, password_hash, name, avatar_url, bio, roles_json, active_role,
       skills_json, portfolio_links_json, social_links_json, availability, contact_info_json,
       created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `;
 
-  insertUser.run(
-    dev1,
-    'maya.demo@agentpaper.local',
-    makeShowcaseHash(),
-    'Maya Lin',
-    '',
-    'Independent workflow engineer building research & Ops agents that plug cleanly into Notion, Slack, and Google Workspace.',
-    JSON.stringify(['developer', 'client']),
-    'developer',
-    JSON.stringify(['LangGraph', 'TypeScript', 'Browser Automation', 'RAG Pipelines', 'Notion API']),
-    JSON.stringify(['https://github.com/mayalin-agents', 'https://mayalin.studio']),
-    JSON.stringify({ github: 'https://github.com/mayalin-agents', website: 'https://mayalin.studio' }),
-    'available',
-    JSON.stringify({
-      email: 'maya@agentpaper-demo.example',
-      telegram: '@mayalin_agents',
-      github: 'https://github.com/mayalin-agents',
-      whatsapp: '+1-555-019-9999',
-      publicVisibility: {
-        email: true,
-        telegram: true,
-        github: true,
-        whatsapp: false,
-        discord: false,
-        linkedin: false,
-        website: false,
-      },
-    }),
-    iso(22),
-    iso(2)
-  );
+  const demoUsers = [
+    [
+      dev1,
+      'maya.demo@agentpaper.local',
+      makeShowcaseHash(),
+      'Maya Lin',
+      '',
+      'Independent workflow engineer building research & Ops agents that plug cleanly into Notion, Slack, and Google Workspace.',
+      JSON.stringify(['developer', 'client']),
+      'developer',
+      JSON.stringify(['LangGraph', 'TypeScript', 'Browser Automation', 'RAG Pipelines', 'Notion API']),
+      JSON.stringify(['https://github.com/mayalin-agents', 'https://mayalin.studio']),
+      JSON.stringify({ github: 'https://github.com/mayalin-agents', website: 'https://mayalin.studio' }),
+      'available',
+      JSON.stringify({
+        email: 'maya@agentpaper-demo.example',
+        telegram: '@mayalin_agents',
+        github: 'https://github.com/mayalin-agents',
+        whatsapp: '+1-555-019-9999',
+        publicVisibility: {
+          email: true,
+          telegram: true,
+          github: true,
+          whatsapp: false,
+          discord: false,
+          linkedin: false,
+          website: false,
+        },
+      }),
+      iso(22),
+      iso(2),
+    ],
+    [
+      dev2,
+      'tobias.demo@agentpaper.local',
+      makeShowcaseHash(),
+      'Tobias Klein',
+      '',
+      'Full-stack & Next.js agent creator. I ship code-reviewing, PR-triaging, and design-to-component agents for lean startups.',
+      JSON.stringify(['developer']),
+      'developer',
+      JSON.stringify(['Next.js', 'Playwright', 'AST Transforms', 'GitHub Actions', 'MCP']),
+      JSON.stringify(['https://tobiasklein.dev']),
+      JSON.stringify({ github: 'https://github.com/tobiasklein', website: 'https://tobiasklein.dev' }),
+      'available',
+      JSON.stringify({
+        email: 'tobias@agentpaper-demo.example',
+        discord: 'tobiasklein#4021',
+        github: 'https://github.com/tobiasklein',
+        publicVisibility: {
+          email: true,
+          discord: true,
+          github: true,
+          whatsapp: false,
+          telegram: false,
+          linkedin: false,
+          website: false,
+        },
+      }),
+      iso(18),
+      iso(1),
+    ],
+    [
+      dev3,
+      'priya.demo@agentpaper.local',
+      makeShowcaseHash(),
+      'Priya Nair',
+      '',
+      'Creative technologist specializing in visual asset pipelines, brand consistency checkers, and short-form video clipping agents.',
+      JSON.stringify(['developer', 'client']),
+      'developer',
+      JSON.stringify(['FFmpeg', 'Whisper', 'Figma API', 'Canvas 2D', 'Python']),
+      JSON.stringify(['https://priyanair.design']),
+      JSON.stringify({ website: 'https://priyanair.design', linkedin: 'https://linkedin.com/in/priyanair-demo' }),
+      'limited',
+      JSON.stringify({
+        email: 'priya@agentpaper-demo.example',
+        linkedin: 'https://linkedin.com/in/priyanair-demo',
+        website: 'https://priyanair.design',
+        publicVisibility: {
+          email: true,
+          linkedin: true,
+          website: true,
+          whatsapp: false,
+          telegram: false,
+          discord: false,
+          github: false,
+        },
+      }),
+      iso(15),
+      iso(3),
+    ],
+    [
+      dev4,
+      'lucas.demo@agentpaper.local',
+      makeShowcaseHash(),
+      'Lucas Meyer',
+      '',
+      'Data & spreadsheet automation specialist. Turning messy CSVs, support tickets, and SQL warehouses into calm weekly briefs.',
+      JSON.stringify(['developer']),
+      'developer',
+      JSON.stringify(['DuckDB', 'Python', 'SQL', 'Pandas', 'Slack Bots']),
+      JSON.stringify(['https://lucasmeyer.io']),
+      JSON.stringify({ github: 'https://github.com/lucasmeyer-data' }),
+      'available',
+      JSON.stringify({
+        telegram: '@lucasmeyer_ops',
+        github: 'https://github.com/lucasmeyer-data',
+        publicVisibility: {
+          email: false,
+          telegram: true,
+          github: true,
+          whatsapp: false,
+          discord: false,
+          linkedin: false,
+          website: false,
+        },
+      }),
+      iso(11),
+      iso(1),
+    ],
+    [
+      client1,
+      'north.demo@agentpaper.local',
+      makeShowcaseHash(),
+      'Studio North (Demo Client)',
+      '',
+      'Small independent product studio looking for practical AI agents to automate research and QA.',
+      JSON.stringify(['client']),
+      'client',
+      JSON.stringify([]),
+      JSON.stringify([]),
+      JSON.stringify({}),
+      'available',
+      JSON.stringify({ publicVisibility: {} }),
+      iso(10),
+      iso(2),
+    ],
+  ];
 
-  insertUser.run(
-    dev2,
-    'tobias.demo@agentpaper.local',
-    makeShowcaseHash(),
-    'Tobias Klein',
-    '',
-    'Full-stack & Next.js agent creator. I ship code-reviewing, PR-triaging, and design-to-component agents for lean startups.',
-    JSON.stringify(['developer']),
-    'developer',
-    JSON.stringify(['Next.js', 'Playwright', 'AST Transforms', 'GitHub Actions', 'MCP']),
-    JSON.stringify(['https://tobiasklein.dev']),
-    JSON.stringify({ github: 'https://github.com/tobiasklein', website: 'https://tobiasklein.dev' }),
-    'available',
-    JSON.stringify({
-      email: 'tobias@agentpaper-demo.example',
-      discord: 'tobiasklein#4021',
-      github: 'https://github.com/tobiasklein',
-      publicVisibility: {
-        email: true,
-        discord: true,
-        github: true,
-        whatsapp: false,
-        telegram: false,
-        linkedin: false,
-        website: false,
-      },
-    }),
-    iso(18),
-    iso(1)
-  );
-
-  insertUser.run(
-    dev3,
-    'priya.demo@agentpaper.local',
-    makeShowcaseHash(),
-    'Priya Nair',
-    '',
-    'Creative technologist specializing in visual asset pipelines, brand consistency checkers, and short-form video clipping agents.',
-    JSON.stringify(['developer', 'client']),
-    'developer',
-    JSON.stringify(['FFmpeg', 'Whisper', 'Figma API', 'Canvas 2D', 'Python']),
-    JSON.stringify(['https://priyanair.design']),
-    JSON.stringify({ website: 'https://priyanair.design', linkedin: 'https://linkedin.com/in/priyanair-demo' }),
-    'limited',
-    JSON.stringify({
-      email: 'priya@agentpaper-demo.example',
-      linkedin: 'https://linkedin.com/in/priyanair-demo',
-      website: 'https://priyanair.design',
-      publicVisibility: {
-        email: true,
-        linkedin: true,
-        website: true,
-        whatsapp: false,
-        telegram: false,
-        discord: false,
-        github: false,
-      },
-    }),
-    iso(15),
-    iso(3)
-  );
-
-  insertUser.run(
-    dev4,
-    'lucas.demo@agentpaper.local',
-    makeShowcaseHash(),
-    'Lucas Meyer',
-    '',
-    'Data & spreadsheet automation specialist. Turning messy CSVs, support tickets, and SQL warehouses into calm weekly briefs.',
-    JSON.stringify(['developer']),
-    'developer',
-    JSON.stringify(['DuckDB', 'Python', 'SQL', 'Pandas', 'Slack Bots']),
-    JSON.stringify(['https://lucasmeyer.io']),
-    JSON.stringify({ github: 'https://github.com/lucasmeyer-data' }),
-    'available',
-    JSON.stringify({
-      telegram: '@lucasmeyer_ops',
-      github: 'https://github.com/lucasmeyer-data',
-      publicVisibility: {
-        email: false,
-        telegram: true,
-        github: true,
-        whatsapp: false,
-        discord: false,
-        linkedin: false,
-        website: false,
-      },
-    }),
-    iso(11),
-    iso(1)
-  );
-
-  insertUser.run(
-    client1,
-    'north.demo@agentpaper.local',
-    makeShowcaseHash(),
-    'Studio North (Demo Client)',
-    '',
-    'Small independent product studio looking for practical AI agents to automate research and QA.',
-    JSON.stringify(['client']),
-    'client',
-    JSON.stringify([]),
-    JSON.stringify([]),
-    JSON.stringify({}),
-    'available',
-    JSON.stringify({ publicVisibility: {} }),
-    iso(10),
-    iso(2)
-  );
-
-  const insertAgent = db.prepare(`
-    INSERT INTO agents (
+  const insertAgentSql = `
+    INSERT OR IGNORE INTO agents (
       id, slug, developer_id, name, short_description, overview, problems_solved,
       use_cases_json, category, avatar_style, accent_color, capabilities_json,
       tasks_completed_json, tools_json, pricing_model, starting_price, currency,
@@ -186,7 +195,7 @@ export function ensureSeedData(): void {
       screenshots_json, contact_overrides_json, status, featured, is_demo,
       created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `;
 
   const demoAgents = [
     {
@@ -216,7 +225,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['Playwright', 'Notion API', 'Tavily', 'Claude / GPT', 'Markdown'],
       pricingModel: 'fixed',
-      startingPrice: 290,
+      startingPrice: 4999,
       deliveryEstimate: '2-3 days setup',
       availability: 'available',
       demoUrl: '',
@@ -252,7 +261,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['GitHub App', 'Playwright', 'TypeScript', 'Vitest', 'MCP'],
       pricingModel: 'subscription',
-      startingPrice: 450,
+      startingPrice: 7999,
       deliveryEstimate: '48 hours onboarding',
       availability: 'available',
       demoUrl: '',
@@ -287,7 +296,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['FFmpeg', 'WhisperX', 'Python', 'Canvas 2D'],
       pricingModel: 'fixed',
-      startingPrice: 350,
+      startingPrice: 5999,
       deliveryEstimate: '3 days custom preset',
       availability: 'limited',
       demoUrl: '',
@@ -322,7 +331,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['n8n / Node.js', 'Gmail API', 'Slack API', 'Linear API'],
       pricingModel: 'hourly',
-      startingPrice: 75,
+      startingPrice: 1499,
       deliveryEstimate: '3-5 days',
       availability: 'available',
       demoUrl: '',
@@ -392,7 +401,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['DuckDB', 'Postgres', 'Python', 'Pandas'],
       pricingModel: 'fixed',
-      startingPrice: 400,
+      startingPrice: 6999,
       deliveryEstimate: '4 days',
       availability: 'available',
       demoUrl: '',
@@ -426,7 +435,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['TypeScript', 'Vector Search', 'HelpScout API', 'Markdown'],
       pricingModel: 'subscription',
-      startingPrice: 220,
+      startingPrice: 3999,
       deliveryEstimate: '2 days',
       availability: 'available',
       demoUrl: '',
@@ -460,7 +469,7 @@ export function ensureSeedData(): void {
       ],
       tools: ['Whisper', 'Markdown', 'GitHub Releases', 'Notion'],
       pricingModel: 'fixed',
-      startingPrice: 180,
+      startingPrice: 2999,
       deliveryEstimate: '2 days',
       availability: 'available',
       demoUrl: '',
@@ -471,47 +480,13 @@ export function ensureSeedData(): void {
     },
   ];
 
-  for (const a of demoAgents) {
-    insertAgent.run(
-      a.id,
-      a.slug,
-      a.developerId,
-      a.name,
-      a.shortDescription,
-      a.overview,
-      a.problemsSolved,
-      JSON.stringify(a.useCases),
-      a.category,
-      a.avatarStyle,
-      a.accentColor,
-      JSON.stringify(a.capabilities),
-      JSON.stringify(a.tasksCompleted),
-      JSON.stringify(a.tools),
-      a.pricingModel,
-      a.startingPrice,
-      'USD',
-      a.deliveryEstimate,
-      a.availability,
-      a.demoUrl,
-      a.githubUrl,
-      a.videoUrl,
-      JSON.stringify([]),
-      JSON.stringify({}),
-      'published',
-      a.featured,
-      1,
-      iso(a.daysAgo),
-      iso(a.daysAgo)
-    );
-  }
-
-  const insertTask = db.prepare(`
-    INSERT INTO tasks (
+  const insertTaskSql = `
+    INSERT OR IGNORE INTO tasks (
       id, client_id, title, description, category, expected_deliverables,
       budget_range, desired_deadline, required_skills_json, reference_links_json,
       contact_preference, contact_handle, status, is_demo, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `;
 
   const demoTasks = [
     {
@@ -523,7 +498,7 @@ export function ensureSeedData(): void {
       category: 'Research',
       expectedDeliverables:
         'Working agent workflow + Notion template + brief walkthrough video showing how to add new URLs.',
-      budgetRange: '$300 - $500 fixed',
+      budgetRange: '₹5,000 - ₹10,000 fixed',
       desiredDeadline: 'Within 10 days',
       requiredSkills: ['Web Scraping', 'Notion API', 'Scheduled Workflows'],
       referenceLinks: ['https://notion.so'],
@@ -540,7 +515,7 @@ export function ensureSeedData(): void {
       category: 'Customer Support',
       expectedDeliverables:
         'Deployed helper script or webhook integration, prompt/eval test cases, and escalation rules.',
-      budgetRange: '$400 - $700',
+      budgetRange: '₹8,000 - ₹15,000',
       desiredDeadline: '2 weeks',
       requiredSkills: ['RAG', 'Markdown Indexing', 'Email Integration'],
       referenceLinks: [],
@@ -557,7 +532,7 @@ export function ensureSeedData(): void {
       category: 'Video Editing',
       expectedDeliverables:
         'Automated CLI or web runner + styled caption preset + sample output clip.',
-      budgetRange: '$250 - $450',
+      budgetRange: '₹4,500 - ₹9,000',
       desiredDeadline: 'Flexible',
       requiredSkills: ['FFmpeg', 'Whisper', 'Subtitles'],
       referenceLinks: [],
@@ -574,7 +549,7 @@ export function ensureSeedData(): void {
       category: 'Data Analysis',
       expectedDeliverables:
         'Cleaned CSV + reusable script/agent so we can re-run it quarterly.',
-      budgetRange: '$200 - $350',
+      budgetRange: '₹3,500 - ₹7,500',
       desiredDeadline: '5 days',
       requiredSkills: ['Python', 'Data Cleaning', 'Fuzzy Matching'],
       referenceLinks: [],
@@ -584,30 +559,95 @@ export function ensureSeedData(): void {
     },
   ];
 
-  for (const t of demoTasks) {
-    insertTask.run(
-      t.id,
-      t.clientId,
-      t.title,
-      t.description,
-      t.category,
-      t.expectedDeliverables,
-      t.budgetRange,
-      t.desiredDeadline,
-      JSON.stringify(t.requiredSkills),
-      JSON.stringify(t.referenceLinks),
-      t.contactPreference,
-      t.contactHandle,
-      'open',
-      1,
-      iso(t.daysAgo),
-      iso(t.daysAgo)
-    );
-  }
+  const insertSubSql = `
+    INSERT OR IGNORE INTO developer_subscriptions (
+      developer_id, plan, status, start_date, expiry_date, agent_listing_limit, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+  const future30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const insertFeatSql = `
+    INSERT OR IGNORE INTO featured_agents (
+      id, developer_id, agent_id, placement_type, status, start_date, expiry_date,
+      payment_request_id, is_plan_included, created_at
+    ) VALUES (?, ?, ?, 'featured', 'active', ?, ?, NULL, ?, ?)
+  `;
+  const future7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  await db.transaction(async (tx) => {
+    for (const u of demoUsers) {
+      await tx.run(insertUserSql, ...u);
+    }
+    for (const a of demoAgents) {
+      await tx.run(
+        insertAgentSql,
+        a.id,
+        a.slug,
+        a.developerId,
+        a.name,
+        a.shortDescription,
+        a.overview,
+        a.problemsSolved,
+        JSON.stringify(a.useCases),
+        a.category,
+        a.avatarStyle,
+        a.accentColor,
+        JSON.stringify(a.capabilities),
+        JSON.stringify(a.tasksCompleted),
+        JSON.stringify(a.tools),
+        a.pricingModel,
+        a.startingPrice,
+        'INR',
+        a.deliveryEstimate,
+        a.availability,
+        a.demoUrl,
+        a.githubUrl,
+        a.videoUrl,
+        JSON.stringify([]),
+        JSON.stringify({}),
+        'published',
+        a.featured,
+        1,
+        iso(a.daysAgo),
+        iso(a.daysAgo)
+      );
+    }
+    for (const t of demoTasks) {
+      await tx.run(
+        insertTaskSql,
+        t.id,
+        t.clientId,
+        t.title,
+        t.description,
+        t.category,
+        t.expectedDeliverables,
+        t.budgetRange,
+        t.desiredDeadline,
+        JSON.stringify(t.requiredSkills),
+        JSON.stringify(t.referenceLinks),
+        t.contactPreference,
+        t.contactHandle,
+        'open',
+        1,
+        iso(t.daysAgo),
+        iso(t.daysAgo)
+      );
+    }
+    await tx.run(insertSubSql, dev1, 'premium', 'active', iso(2), future30, 30, iso(2), iso(2));
+    await tx.run(insertSubSql, dev2, 'free', 'active', iso(18), null, 3, iso(18), iso(18));
+    await tx.run(insertSubSql, dev3, 'free', 'active', iso(15), null, 3, iso(15), iso(15));
+    await tx.run(insertSubSql, dev4, 'free', 'active', iso(11), null, 3, iso(11), iso(11));
+
+    await tx.run(insertFeatSql, 'feat_demo_1', dev1, 'agent_scout_research', iso(1), future7, 1, iso(1));
+    await tx.run(insertFeatSql, 'feat_demo_2', dev2, 'agent_pr_steward', iso(1), future7, 0, iso(1));
+    await tx.run(insertFeatSql, 'feat_demo_3', dev3, 'agent_clipcraft_video', iso(1), future7, 0, iso(1));
+    await tx.run(insertFeatSql, 'feat_demo_4', dev1, 'agent_flowdesk_ops', iso(1), future7, 0, iso(1));
+  });
 
   seeded = true;
 }
 
 export function resetSeedFlagForTests(): void {
   seeded = false;
+  seedPromise = null;
 }

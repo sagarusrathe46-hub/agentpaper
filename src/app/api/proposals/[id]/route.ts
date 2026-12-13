@@ -17,16 +17,15 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const db = getDb();
+  const db = await getDb();
 
-  const row = db
-    .prepare(
-      `SELECT p.id, t.client_id
-       FROM proposals p
-       JOIN tasks t ON t.id = p.task_id
-       WHERE p.id = ?`
-    )
-    .get(id) as { id: string; client_id: string } | undefined;
+  const row = await db.get<{ id: string; client_id: string }>(
+    `SELECT p.id, t.client_id
+     FROM proposals p
+     JOIN tasks t ON t.id = p.task_id
+     WHERE p.id = ?`,
+    id
+  );
 
   if (!row) {
     return NextResponse.json({ error: 'Proposal not found' }, { status: 404 });
@@ -41,7 +40,8 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid proposal status' }, { status: 400 });
   }
 
-  db.prepare('UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?',
     parsed.data.status,
     new Date().toISOString(),
     id

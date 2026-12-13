@@ -1,5 +1,17 @@
+import { DEFAULT_CURRENCY } from './currency';
 import { getDb } from './db';
 import { listDeveloperAgents, type AgentListing } from './marketplace';
+import {
+  getDeveloperAnalytics,
+  getDeveloperPublishingAllowance,
+  getPlatformPaymentSettings,
+  listDeveloperFeaturedPlacements,
+  listDeveloperPayments,
+  type FeaturedAgentRecord,
+  type PaymentRequestRecord,
+  type PlatformPaymentSettings,
+  type PublishingAllowance,
+} from './monetization';
 import { getPublicContactChannels, parseJsonArray, type PublicContactChannel } from './privacy';
 import { ensureSeedData } from './seed';
 
@@ -75,82 +87,88 @@ export interface DashboardData {
   listedAgents: AgentListing[];
   receivedInquiries: DashboardInquiry[];
   submittedProposals: DashboardSubmittedProposal[];
+  subscription: PublishingAllowance;
+  analytics: Awaited<ReturnType<typeof getDeveloperAnalytics>>;
+  payments: PaymentRequestRecord[];
+  featuredPlacements: FeaturedAgentRecord[];
+  paymentSettings: PlatformPaymentSettings;
 }
 
-export function getDashboardData(userId: string): DashboardData {
-  ensureSeedData();
-  const db = getDb();
+export async function getDashboardData(userId: string): Promise<DashboardData> {
+  await ensureSeedData();
+  const db = await getDb();
 
   // Client: posted tasks + proposals on them
-  const taskRows = db
-    .prepare('SELECT * FROM tasks WHERE client_id = ? ORDER BY created_at DESC')
-    .all(userId) as Array<Record<string, unknown>>;
+  const taskRows = await db.all<Record<string, unknown>>(
+    'SELECT * FROM tasks WHERE client_id = ? ORDER BY created_at DESC',
+    userId
+  );
 
-  const postedTasks: DashboardPostedTask[] = taskRows.map((t) => {
-    const proposals = db
-      .prepare(
+  const postedTasks: DashboardPostedTask[] = await Promise.all(
+    taskRows.map(async (t) => {
+      const proposals = await db.all<Record<string, unknown>>(
         `SELECT p.*, u.name AS developer_name, a.name AS agent_name, a.slug AS agent_slug
          FROM proposals p
          JOIN users u ON u.id = p.developer_id
          LEFT JOIN agents a ON a.id = p.agent_id
          WHERE p.task_id = ?
-         ORDER BY p.created_at DESC`
-      )
-      .all(String(t.id)) as Array<Record<string, unknown>>;
+         ORDER BY p.created_at DESC`,
+        String(t.id)
+      );
 
-    return {
-      id: String(t.id),
-      title: String(t.title),
-      description: String(t.description),
-      category: String(t.category),
-      expectedDeliverables: String(t.expected_deliverables),
-      budgetRange: String(t.budget_range || ''),
-      desiredDeadline: String(t.desired_deadline || ''),
-      requiredSkills: parseJsonArray(String(t.required_skills_json || '[]')),
-      contactPreference: String(t.contact_preference),
-      contactHandle: String(t.contact_handle || ''),
-      status: (t.status === 'in_review' || t.status === 'closed' ? t.status : 'open') as
-        | 'open'
-        | 'in_review'
-        | 'closed',
-      createdAt: String(t.created_at),
-      proposals: proposals.map((p) => ({
-        id: String(p.id),
-        taskId: String(p.task_id),
-        developerId: String(p.developer_id),
-        developerName: String(p.developer_name),
-        agentId: p.agent_id ? String(p.agent_id) : null,
-        agentName: p.agent_name ? String(p.agent_name) : null,
-        agentSlug: p.agent_slug ? String(p.agent_slug) : null,
-        proposedSolution: String(p.proposed_solution),
-        estimatedDelivery: String(p.estimated_delivery),
-        proposedPrice: String(p.proposed_price),
-        contactDetails: String(p.contact_details),
-        status: String(p.status),
-        createdAt: String(p.created_at),
-      })),
-    };
-  });
+      return {
+        id: String(t.id),
+        title: String(t.title),
+        description: String(t.description),
+        category: String(t.category),
+        expectedDeliverables: String(t.expected_deliverables),
+        budgetRange: String(t.budget_range || ''),
+        desiredDeadline: String(t.desired_deadline || ''),
+        requiredSkills: parseJsonArray(String(t.required_skills_json || '[]')),
+        contactPreference: String(t.contact_preference),
+        contactHandle: String(t.contact_handle || ''),
+        status: (t.status === 'in_review' || t.status === 'closed' ? t.status : 'open') as
+          | 'open'
+          | 'in_review'
+          | 'closed',
+        createdAt: String(t.created_at),
+        proposals: proposals.map((p) => ({
+          id: String(p.id),
+          taskId: String(p.task_id),
+          developerId: String(p.developer_id),
+          developerName: String(p.developer_name),
+          agentId: p.agent_id ? String(p.agent_id) : null,
+          agentName: p.agent_name ? String(p.agent_name) : null,
+          agentSlug: p.agent_slug ? String(p.agent_slug) : null,
+          proposedSolution: String(p.proposed_solution),
+          estimatedDelivery: String(p.estimated_delivery),
+          proposedPrice: String(p.proposed_price),
+          contactDetails: String(p.contact_details),
+          status: String(p.status),
+          createdAt: String(p.created_at),
+        })),
+      };
+    })
+  );
 
   // Client: saved agents
-  const savedRows = db
-    .prepare(
-      `SELECT
-        a.*,
-        u.name AS developer_name,
-        u.availability AS developer_availability,
-        u.contact_info_json AS developer_contact_info_json,
-        COUNT(r.id) AS review_count,
-        AVG(r.rating) AS avg_rating
-       FROM saved_agents s
-       JOIN agents a ON a.id = s.agent_id
-       JOIN users u ON u.id = a.developer_id
-       LEFT JOIN reviews r ON r.agent_id = a.id
-       WHERE s.user_id = ? AND a.status = 'published'
-       GROUP BY a.id
-       ORDER BY s.created_at DESC`
-    )
-    .all(userId) as Array<Record<string, unknown>>;
+  const savedRows = await db.all<Record<string, unknown>>(
+    `SELECT
+      a.*,
+      u.name AS developer_name,
+      u.availability AS developer_availability,
+      u.contact_info_json AS developer_contact_info_json,
+      COUNT(r.id) AS review_count,
+      AVG(r.rating) AS avg_rating
+     FROM saved_agents s
+     JOIN agents a ON a.id = s.agent_id
+     JOIN users u ON u.id = a.developer_id
+     LEFT JOIN reviews r ON r.agent_id = a.id
+     WHERE s.user_id = ? AND a.status = 'published'
+     GROUP BY a.id
+     ORDER BY s.created_at DESC`,
+    userId
+  );
 
   const savedAgents: AgentListing[] = savedRows.map((row) => ({
     id: String(row.id),
@@ -158,6 +176,7 @@ export function getDashboardData(userId: string): DashboardData {
     developerId: String(row.developer_id),
     developerName: String(row.developer_name),
     developerAvailability: String(row.developer_availability),
+    developerIsPremium: false,
     name: String(row.name),
     shortDescription: String(row.short_description),
     overview: String(row.overview),
@@ -171,7 +190,7 @@ export function getDashboardData(userId: string): DashboardData {
     tools: parseJsonArray(String(row.tools_json || '[]')),
     pricingModel: String(row.pricing_model) as AgentListing['pricingModel'],
     startingPrice: row.starting_price === null ? null : Number(row.starting_price),
-    currency: String(row.currency || 'USD'),
+    currency: String(row.currency || DEFAULT_CURRENCY),
     deliveryEstimate: String(row.delivery_estimate || '3-5 days'),
     availability: String(row.availability || 'available'),
     demoUrl: String(row.demo_url || ''),
@@ -180,6 +199,8 @@ export function getDashboardData(userId: string): DashboardData {
     screenshots: parseJsonArray(String(row.screenshots_json || '[]')),
     status: 'published',
     featured: Number(row.featured) === 1,
+    promoted: Number(row.promoted ?? 0) === 1,
+    viewsCount: Number(row.views_count ?? 0),
     isDemo: Number(row.is_demo) === 1,
     reviewCount: Number(row.review_count || 0),
     averageRating:
@@ -217,49 +238,53 @@ export function getDashboardData(userId: string): DashboardData {
     createdAt: String(row.created_at),
   });
 
-  const sentRows = db
-    .prepare(
-      `SELECT i.*, a.name AS agent_name, a.slug AS agent_slug, a.contact_overrides_json AS agent_contact_overrides_json,
-              c.name AS client_name, d.name AS developer_name, d.contact_info_json AS developer_contact_info_json
-       FROM inquiries i
-       JOIN agents a ON a.id = i.agent_id
-       JOIN users c ON c.id = i.client_id
-       JOIN users d ON d.id = i.developer_id
-       WHERE i.client_id = ?
-       ORDER BY i.created_at DESC`
-    )
-    .all(userId) as Array<Record<string, unknown>>;
+  const sentRows = await db.all<Record<string, unknown>>(
+    `SELECT i.*, a.name AS agent_name, a.slug AS agent_slug, a.contact_overrides_json AS agent_contact_overrides_json,
+            c.name AS client_name, d.name AS developer_name, d.contact_info_json AS developer_contact_info_json
+     FROM inquiries i
+     JOIN agents a ON a.id = i.agent_id
+     JOIN users c ON c.id = i.client_id
+     JOIN users d ON d.id = i.developer_id
+     WHERE i.client_id = ?
+     ORDER BY i.created_at DESC`,
+    userId
+  );
 
-  const receivedRows = db
-    .prepare(
-      `SELECT i.*, a.name AS agent_name, a.slug AS agent_slug, a.contact_overrides_json AS agent_contact_overrides_json,
-              c.name AS client_name, d.name AS developer_name, d.contact_info_json AS developer_contact_info_json
-       FROM inquiries i
-       JOIN agents a ON a.id = i.agent_id
-       JOIN users c ON c.id = i.client_id
-       JOIN users d ON d.id = i.developer_id
-       WHERE i.developer_id = ?
-       ORDER BY i.created_at DESC`
-    )
-    .all(userId) as Array<Record<string, unknown>>;
+  const receivedRows = await db.all<Record<string, unknown>>(
+    `SELECT i.*, a.name AS agent_name, a.slug AS agent_slug, a.contact_overrides_json AS agent_contact_overrides_json,
+            c.name AS client_name, d.name AS developer_name, d.contact_info_json AS developer_contact_info_json
+     FROM inquiries i
+     JOIN agents a ON a.id = i.agent_id
+     JOIN users c ON c.id = i.client_id
+     JOIN users d ON d.id = i.developer_id
+     WHERE i.developer_id = ?
+     ORDER BY i.created_at DESC`,
+    userId
+  );
 
-  const proposalRows = db
-    .prepare(
-      `SELECT p.*, t.title AS task_title, t.category AS task_category, c.name AS client_name, a.name AS agent_name
-       FROM proposals p
-       JOIN tasks t ON t.id = p.task_id
-       JOIN users c ON c.id = t.client_id
-       LEFT JOIN agents a ON a.id = p.agent_id
-       WHERE p.developer_id = ?
-       ORDER BY p.created_at DESC`
-    )
-    .all(userId) as Array<Record<string, unknown>>;
+  const proposalRows = await db.all<Record<string, unknown>>(
+    `SELECT p.*, t.title AS task_title, t.category AS task_category, c.name AS client_name, a.name AS agent_name
+     FROM proposals p
+     JOIN tasks t ON t.id = p.task_id
+     JOIN users c ON c.id = t.client_id
+     LEFT JOIN agents a ON a.id = p.agent_id
+     WHERE p.developer_id = ?
+     ORDER BY p.created_at DESC`,
+    userId
+  );
+
+  const subscription = await getDeveloperPublishingAllowance(userId);
+  const analytics = await getDeveloperAnalytics(userId, subscription.isPremium);
+  const payments = await listDeveloperPayments(userId);
+  const featuredPlacements = await listDeveloperFeaturedPlacements(userId);
+  const paymentSettings = await getPlatformPaymentSettings();
+  const listedAgents = await listDeveloperAgents(userId);
 
   return {
     postedTasks,
     savedAgents,
     sentInquiries: sentRows.map(mapInquiry),
-    listedAgents: listDeveloperAgents(userId),
+    listedAgents,
     receivedInquiries: receivedRows.map(mapInquiry),
     submittedProposals: proposalRows.map((p) => ({
       id: String(p.id),
@@ -275,5 +300,10 @@ export function getDashboardData(userId: string): DashboardData {
       status: String(p.status),
       createdAt: String(p.created_at),
     })),
+    subscription,
+    analytics,
+    payments,
+    featuredPlacements,
+    paymentSettings,
   };
 }

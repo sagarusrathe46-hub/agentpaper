@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { getAgentDetail } from '@/lib/marketplace';
+import { getDeveloperPublishingAllowance } from '@/lib/monetization';
 import { sanitizeExternalUrl } from '@/lib/privacy';
 import { agentUpdateSchema } from '@/lib/validation';
 
@@ -11,7 +12,7 @@ export async function GET(
 ) {
   const { id } = await context.params;
   const user = await getSessionUser();
-  const detail = getAgentDetail(id, user?.id ?? null);
+  const detail = await getAgentDetail(id, user?.id ?? null);
   if (!detail) {
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
   }
@@ -28,10 +29,11 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const existing = db
-    .prepare('SELECT id, developer_id FROM agents WHERE id = ?')
-    .get(id) as { id: string; developer_id: string } | undefined;
+  const db = await getDb();
+  const existing = await db.get<{ id: string; developer_id: string }>(
+    'SELECT id, developer_id FROM agents WHERE id = ?',
+    id
+  );
 
   if (!existing) {
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
@@ -52,18 +54,38 @@ export async function PATCH(
   const d = parsed.data;
   const now = new Date().toISOString();
 
-  // Explicit allowlisted field updates
-  const current = db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as Record<string, unknown>;
+  const current = await db.get<Record<string, unknown>>('SELECT * FROM agents WHERE id = ?', id);
+  if (!current) {
+    return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
+  }
+
+  if (d.status === 'published' && String(current.status) !== 'published') {
+    const allowance = await getDeveloperPublishingAllowance(user.id, id);
+    if (!allowance.canPublishMore) {
+      return NextResponse.json(
+        {
+          error: `Your ${allowance.plan === 'premium' ? 'Premium' : 'Free'} plan allows up to ${allowance.limit} active agents (${allowance.publishedCount}/${allowance.limit} used). Upgrade to Premium or pause another agent first.`,
+          code: 'LISTING_LIMIT_REACHED',
+          allowance,
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   const nextPricingModel = d.pricingModel ?? String(current.pricing_model);
+  const currentPrice =
+    current.starting_price === null || current.starting_price === undefined
+      ? null
+      : Number(current.starting_price);
   const nextStartingPrice =
     d.startingPrice !== undefined
       ? nextPricingModel === 'custom'
         ? null
         : d.startingPrice
-      : (current.starting_price as number | null);
+      : currentPrice;
 
-  db.prepare(
+  await db.run(
     `UPDATE agents SET
       name = ?,
       short_description = ?,
@@ -87,8 +109,7 @@ export async function PATCH(
       contact_overrides_json = ?,
       status = ?,
       updated_at = ?
-    WHERE id = ? AND developer_id = ?`
-  ).run(
+    WHERE id = ? AND developer_id = ?`,
     d.name ?? String(current.name),
     d.shortDescription ?? String(current.short_description),
     d.overview ?? String(current.overview),
@@ -105,7 +126,7 @@ export async function PATCH(
       : String(current.tasks_completed_json),
     d.tools !== undefined ? JSON.stringify(d.tools) : String(current.tools_json),
     nextPricingModel,
-    nextStartingPrice,
+    nextStartingPrice ?? null,
     d.deliveryEstimate ?? String(current.delivery_estimate),
     d.availability ?? String(current.availability),
     d.demoUrl !== undefined ? sanitizeExternalUrl(d.demoUrl) : String(current.demo_url),
@@ -123,7 +144,7 @@ export async function PATCH(
     user.id
   );
 
-  const detail = getAgentDetail(id, user.id);
+  const detail = await getAgentDetail(id, user.id);
   return NextResponse.json({ agent: detail?.agent });
 }
 
@@ -137,10 +158,11 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const existing = db
-    .prepare('SELECT id, developer_id FROM agents WHERE id = ?')
-    .get(id) as { id: string; developer_id: string } | undefined;
+  const db = await getDb();
+  const existing = await db.get<{ id: string; developer_id: string }>(
+    'SELECT id, developer_id FROM agents WHERE id = ?',
+    id
+  );
 
   if (!existing) {
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
@@ -149,6 +171,6 @@ export async function DELETE(
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  db.prepare('DELETE FROM agents WHERE id = ? AND developer_id = ?').run(id, user.id);
+  await db.run('DELETE FROM agents WHERE id = ? AND developer_id = ?', id, user.id);
   return NextResponse.json({ ok: true });
 }

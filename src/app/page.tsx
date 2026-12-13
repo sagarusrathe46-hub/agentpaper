@@ -4,9 +4,11 @@ import { getMarketplaceStats, listPublishedAgents } from '@/lib/marketplace';
 
 export const dynamic = 'force-dynamic';
 
-export default function HomePage() {
-  const stats = getMarketplaceStats();
-  const featuredAgents = listPublishedAgents({ sort: 'featured' });
+export default async function HomePage() {
+  const [stats, featuredAgents] = await Promise.all([
+    getMarketplaceStats(),
+    listPublishedAgents({ sort: 'featured' }),
+  ]);
 
   return (
     <div>

@@ -24,6 +24,8 @@ import {
   type PricingModel,
 } from '@/lib/constants';
 import { BRAND } from '@/lib/brand';
+import { formatINR } from '@/lib/currency';
+import type { PublishingAllowance } from '@/lib/monetization';
 import { AgentAvatar } from './AgentAvatar';
 import { useAuth } from './AuthProvider';
 
@@ -64,8 +66,10 @@ export interface InitialAgentDraft {
 
 export function AgentWizardClient({
   existingAgent,
+  allowance,
 }: {
   existingAgent: InitialAgentDraft | null;
+  allowance?: PublishingAllowance | null;
 }) {
   const { user, setUser, switchRole } = useAuth();
   const router = useRouter();
@@ -295,6 +299,27 @@ export function AgentWizardClient({
           Save as Draft
         </button>
       </div>
+
+      {allowance && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#252525]/15 bg-white px-4 py-3 text-xs">
+          <div>
+            <span className="font-bold text-[#252525]">
+              {allowance.isPremium ? 'Premium Plan' : 'Free Plan'}:
+            </span>{' '}
+            <span className="text-[#252525]/75">
+              {allowance.publishedCount} of {allowance.limit} active agents published ({allowance.remaining} remaining)
+            </span>
+          </div>
+          {!allowance.canPublishMore && existingAgent?.status !== 'published' && (
+            <Link
+              href="/dashboard/billing"
+              className="rounded-lg border-[1.5px] border-[#252525] bg-[#FFE58A] px-3 py-1.5 font-bold text-[#252525]"
+            >
+              Limit Reached — Upgrade to Premium (₹199)
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Stepper */}
       <nav className="mt-6 grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Listing steps">
@@ -564,7 +589,7 @@ export function AgentWizardClient({
                 <div className="grid gap-5 sm:grid-cols-3">
                   <div>
                     <label className="mb-1.5 block text-sm font-bold text-[#252525]">
-                      Starting price (USD)
+                      Starting price (INR ₹)
                     </label>
                     <input
                       type="number"
@@ -572,7 +597,7 @@ export function AgentWizardClient({
                       disabled={pricingModel === 'custom'}
                       value={pricingModel === 'custom' ? '' : startingPriceRaw}
                       onChange={(e) => setStartingPriceRaw(e.target.value)}
-                      placeholder={pricingModel === 'custom' ? 'Quote on inquiry' : '250'}
+                      placeholder={pricingModel === 'custom' ? 'Quote on inquiry' : '2999'}
                       className="w-full rounded-xl border border-[#252525]/25 px-4 py-3 text-sm disabled:bg-[#FAFAF5]"
                     />
                   </div>
@@ -759,7 +784,9 @@ export function AgentWizardClient({
                   </p>
                   <div className="flex flex-wrap gap-2 text-xs text-[#252525]/70">
                     <span>Pricing: {pricingModel}</span>
-                    {startingPriceRaw && <span>· From ${startingPriceRaw}</span>}
+                    {startingPriceRaw && (
+                      <span>· From {formatINR(Number(startingPriceRaw))}</span>
+                    )}
                     <span>· Delivery: {deliveryEstimate}</span>
                   </div>
                 </div>

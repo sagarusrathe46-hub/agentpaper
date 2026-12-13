@@ -20,10 +20,11 @@ export async function POST(req: Request) {
   }
 
   const d = parsed.data;
-  const db = getDb();
-  const agent = db
-    .prepare("SELECT id, developer_id, status FROM agents WHERE id = ? AND status = 'published'")
-    .get(d.agentId) as { id: string; developer_id: string; status: string } | undefined;
+  const db = await getDb();
+  const agent = await db.get<{ id: string; developer_id: string; status: string }>(
+    "SELECT id, developer_id, status FROM agents WHERE id = ? AND status = 'published'",
+    d.agentId
+  );
 
   if (!agent) {
     return NextResponse.json({ error: 'Agent not found or unavailable' }, { status: 404 });
@@ -39,12 +40,11 @@ export async function POST(req: Request) {
   const id = `inq_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.run(
     `INSERT INTO inquiries (
       id, agent_id, client_id, developer_id, subject, message,
       client_contact, status, developer_note, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', '', ?, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', '', ?, ?)`,
     id,
     agent.id,
     user.id,

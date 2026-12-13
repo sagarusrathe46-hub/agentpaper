@@ -11,6 +11,7 @@ tsconfig.tsbuildinfo
 
 # Local SQLite database & runtime data
 data/
+backups/
 *.db
 *.db-wal
 *.db-shm

@@ -8,12 +8,13 @@ import {
 } from '@/lib/auth';
 import { EMPTY_CONTACT_INFO } from '@/lib/constants';
 import { getDb } from '@/lib/db';
+import { ensureDeveloperSubscription } from '@/lib/monetization';
 import { ensureSeedData } from '@/lib/seed';
 import { registerSchema } from '@/lib/validation';
 
 export async function POST(req: Request) {
   try {
-    ensureSeedData();
+    await ensureSeedData();
     const body: unknown = await req.json().catch(() => null);
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
@@ -24,9 +25,9 @@ export async function POST(req: Request) {
     }
 
     const { name, email, password, initialRole } = parsed.data;
-    const db = getDb();
+    const db = await getDb();
 
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const existing = await db.get('SELECT id FROM users WHERE email = ?', email);
     if (existing) {
       return NextResponse.json(
         { error: 'An account with this email already exists' },
@@ -39,13 +40,12 @@ export async function POST(req: Request) {
     const now = new Date().toISOString();
     const roles = initialRole === 'developer' ? ['developer', 'client'] : ['client'];
 
-    db.prepare(
+    await db.run(
       `INSERT INTO users (
         id, email, password_hash, name, avatar_url, bio, roles_json, active_role,
         skills_json, portfolio_links_json, social_links_json, availability, contact_info_json,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, '', '', ?, ?, '[]', '[]', '{}', 'available', ?, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, ?, ?, '', '', ?, ?, '[]', '[]', '{}', 'available', ?, ?, ?)`,
       userId,
       email,
       passwordHash,
@@ -57,11 +57,14 @@ export async function POST(req: Request) {
       now
     );
 
-    const user = getUserById(userId);
+    const user = await getUserById(userId);
     if (!user) {
       return NextResponse.json({ error: 'Unable to load created account' }, { status: 500 });
     }
-    const session = createSessionForUser(userId);
+    if (initialRole === 'developer') {
+      await ensureDeveloperSubscription(userId);
+    }
+    const session = await createSessionForUser(userId);
 
     const response = NextResponse.json({ user }, { status: 201 });
     setSessionCookie(response, session.rawToken, session.expiresAt);

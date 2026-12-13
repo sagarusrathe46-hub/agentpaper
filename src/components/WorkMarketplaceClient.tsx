@@ -7,8 +7,8 @@ import {
   Briefcase,
   Calendar,
   CheckCircle2,
-  DollarSign,
   ExternalLink,
+  IndianRupee,
   Search,
   Send,
   X,
@@ -276,7 +276,7 @@ export function WorkMarketplaceClient({
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#252525]/70">
                     {task.budgetRange && (
                       <span className="inline-flex items-center gap-1 font-semibold text-[#252525]">
-                        <DollarSign className="h-3.5 w-3.5 text-[#4788F5]" />
+                        <IndianRupee className="h-3.5 w-3.5 text-[#4788F5]" />
                         {task.budgetRange}
                       </span>
                     )}
@@ -439,7 +439,7 @@ export function WorkMarketplaceClient({
                         required
                         value={proposedPrice}
                         onChange={(e) => setProposedPrice(e.target.value)}
-                        placeholder="e.g. $350 fixed"
+                        placeholder="e.g. ₹6,500 fixed"
                         className="w-full rounded-xl border border-[#252525]/25 px-3 py-2 text-sm focus:border-[#4788F5] focus:outline-none"
                       />
                     </div>

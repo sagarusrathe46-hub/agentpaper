@@ -160,3 +160,39 @@ export const reviewPayloadSchema = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(5, 'Review comment must be at least 5 characters').max(1500),
 });
+
+export const upiPaymentSubmissionSchema = z.object({
+  paymentType: z.enum(['premium_subscription', 'featured_agent', 'agent_promotion']),
+  transactionReference: z
+    .string()
+    .trim()
+    .min(6, 'Enter a valid UPI transaction reference / UTR (at least 6 characters)')
+    .max(64),
+  agentId: z.string().trim().nullable().optional(),
+});
+
+export const adminPaymentReviewSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  rejectionReason: z.string().trim().max(300).optional(),
+});
+
+export const adminSubscriptionUpdateSchema = z.object({
+  action: z.enum(['activate_premium', 'downgrade_free', 'extend_days']),
+  days: z.number().int().min(1).max(365).optional(),
+});
+
+export const adminFeaturedUpdateSchema = z.object({
+  action: z.enum(['approve', 'reject', 'remove', 'extend_days']),
+  days: z.number().int().min(1).max(90).optional(),
+});
+
+export const adminSettingsUpdateSchema = z.object({
+  upiId: z.string().trim().min(3, 'Enter a valid UPI ID').max(120),
+  qrImageUrl: z.string().trim().max(500000).optional().default(''),
+  paymentInstructions: z.string().trim().min(10).max(1500),
+  premiumPrice: z.number().int().min(1).max(100000),
+  featuredPrice: z.number().int().min(1).max(100000),
+  promotionPrice: z.number().int().min(1).max(100000),
+  subscriptionDuration: z.number().int().min(1).max(365),
+  featuredDuration: z.number().int().min(1).max(90),
+});

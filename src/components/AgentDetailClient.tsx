@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Code2,
+  Crown,
   ExternalLink,
   Film,
   ShieldCheck,
@@ -16,6 +17,7 @@ import {
   Star,
 } from 'lucide-react';
 import { BRAND } from '@/lib/brand';
+import { formatAgentPrice } from '@/lib/currency';
 import type {
   AgentListing,
   AgentReview,
@@ -54,14 +56,7 @@ export function AgentDetailClient({
   const [reviewError, setReviewError] = useState('');
   const [reviewSaving, setReviewSaving] = useState(false);
 
-  const priceLine =
-    agent.pricingModel === 'custom' || agent.startingPrice === null
-      ? 'Custom quote'
-      : agent.pricingModel === 'hourly'
-        ? `$${agent.startingPrice}/hr starting`
-        : agent.pricingModel === 'subscription'
-          ? `$${agent.startingPrice}/mo starting`
-          : `From $${agent.startingPrice}`;
+  const priceLine = formatAgentPrice(agent.pricingModel, agent.startingPrice);
 
   const handleSave = async () => {
     const res = await fetch(`/api/agents/${agent.id}/save`, { method: 'POST' });
@@ -468,7 +463,14 @@ export function AgentDetailClient({
               <p className="font-mono-label text-[10px] font-semibold uppercase tracking-wider text-[#252525]/55">
                 Independent Developer
               </p>
-              <p className="mt-1 text-base font-bold text-[#252525]">{developer.name}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <p className="text-base font-bold text-[#252525]">{developer.name}</p>
+                {developer.isPremium && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#252525]/20 bg-[#B9D9FF] px-2 py-0.5 text-[10px] font-bold text-[#252525]">
+                    <Crown className="h-3 w-3" /> Premium Developer
+                  </span>
+                )}
+              </div>
               {developer.bio && (
                 <p className="mt-1.5 text-xs leading-relaxed text-[#252525]/75">
                   {developer.bio}

@@ -14,18 +14,22 @@ export default async function AgentsPage({
   const category = params.category || 'All';
   const q = params.q || '';
 
-  const agents = listPublishedAgents({
-    category: category !== 'All' ? category : undefined,
-    q: q || undefined,
-    sort: 'featured',
-  });
+  const [agents, user] = await Promise.all([
+    listPublishedAgents({
+      category: category !== 'All' ? category : undefined,
+      q: q || undefined,
+      sort: 'featured',
+    }),
+    getSessionUser(),
+  ]);
 
-  const user = await getSessionUser();
   let savedAgentIds: string[] = [];
   if (user) {
-    const rows = getDb()
-      .prepare('SELECT agent_id FROM saved_agents WHERE user_id = ?')
-      .all(user.id) as Array<{ agent_id: string }>;
+    const db = await getDb();
+    const rows = await db.all<{ agent_id: string }>(
+      'SELECT agent_id FROM saved_agents WHERE user_id = ?',
+      user.id
+    );
     savedAgentIds = rows.map((r) => r.agent_id);
   }
 

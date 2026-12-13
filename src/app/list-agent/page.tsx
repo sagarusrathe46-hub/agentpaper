@@ -1,5 +1,6 @@
 import { getSessionUser } from '@/lib/auth';
 import { getAgentRawForOwner } from '@/lib/marketplace';
+import { getDeveloperPublishingAllowance } from '@/lib/monetization';
 import { AgentWizardClient, type InitialAgentDraft } from '@/components/AgentWizardClient';
 
 export const dynamic = 'force-dynamic';
@@ -14,8 +15,10 @@ export default async function ListAgentPage({
 
   let existingAgent: InitialAgentDraft | null = null;
   if (user && params.edit) {
-    existingAgent = getAgentRawForOwner(params.edit, user.id) as InitialAgentDraft | null;
+    existingAgent = (await getAgentRawForOwner(params.edit, user.id)) as InitialAgentDraft | null;
   }
 
-  return <AgentWizardClient existingAgent={existingAgent} />;
+  const allowance = user ? await getDeveloperPublishingAllowance(user.id) : null;
+
+  return <AgentWizardClient existingAgent={existingAgent} allowance={allowance} />;
 }

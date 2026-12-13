@@ -17,10 +17,12 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const agent = db
-    .prepare("SELECT id, developer_id, status FROM agents WHERE (id = ? OR slug = ?) AND status = 'published'")
-    .get(id, id) as { id: string; developer_id: string; status: string } | undefined;
+  const db = await getDb();
+  const agent = await db.get<{ id: string; developer_id: string; status: string }>(
+    "SELECT id, developer_id, status FROM agents WHERE (id = ? OR slug = ?) AND status = 'published'",
+    id,
+    id
+  );
 
   if (!agent) {
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
@@ -43,21 +45,23 @@ export async function POST(
   }
 
   const now = new Date().toISOString();
-  const existing = db
-    .prepare('SELECT id FROM reviews WHERE agent_id = ? AND author_id = ?')
-    .get(agent.id, user.id) as { id: string } | undefined;
+  const existing = await db.get<{ id: string }>(
+    'SELECT id FROM reviews WHERE agent_id = ? AND author_id = ?',
+    agent.id,
+    user.id
+  );
 
   if (existing) {
-    db.prepare('UPDATE reviews SET rating = ?, comment = ?, created_at = ? WHERE id = ?').run(
+    await db.run(
+      'UPDATE reviews SET rating = ?, comment = ?, created_at = ? WHERE id = ?',
       parsed.data.rating,
       parsed.data.comment,
       now,
       existing.id
     );
   } else {
-    db.prepare(
-      'INSERT INTO reviews (id, agent_id, author_id, rating, comment, verified_account, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
-    ).run(
+    await db.run(
+      'INSERT INTO reviews (id, agent_id, author_id, rating, comment, verified_account, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
       `rev_${crypto.randomUUID()}`,
       agent.id,
       user.id,

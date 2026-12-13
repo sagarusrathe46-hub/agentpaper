@@ -1,217 +1,214 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { createClient, type Client, type InValue, type Transaction } from '@libsql/client';
+import { DEFAULT_SETTINGS_SQL, SCHEMA_DDL } from './schema.mjs';
 
-let dbInstance: DatabaseSync | null = null;
-let currentDbPath: string | null = null;
-
-function resolveDbPath(): string {
-  if (process.env.AGENTPAPER_DB_PATH) {
-    return process.env.AGENTPAPER_DB_PATH;
-  }
-  // Vercel serverless functions have a read-only filesystem except /tmp
-  if (process.env.VERCEL) {
-    return path.join('/tmp', 'agentpaper.db');
-  }
-  return path.join(process.cwd(), 'data', 'agentpaper.db');
+export interface DbExecutor {
+  get<T = Record<string, unknown>>(sql: string, ...args: InValue[]): Promise<T | undefined>;
+  all<T = Record<string, unknown>>(sql: string, ...args: InValue[]): Promise<T[]>;
+  run(
+    sql: string,
+    ...args: InValue[]
+  ): Promise<{ rowsAffected: number; lastInsertRowid: bigint | undefined }>;
+  exec(sql: string): Promise<void>;
 }
 
-export function getDb(): DatabaseSync {
-  const targetPath = resolveDbPath();
-  if (dbInstance && currentDbPath === targetPath) {
-    return dbInstance;
+export interface DbClient extends DbExecutor {
+  raw: Client;
+  transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T>;
+}
+
+let rawClient: Client | null = null;
+let wrappedClient: DbClient | null = null;
+let currentTargetKey: string | null = null;
+let initPromise: Promise<void> | null = null;
+
+function resolveLibsqlConfig(): { url: string; authToken?: string; isLocalFile: boolean } {
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (tursoUrl) {
+    return {
+      url: tursoUrl,
+      authToken: tursoToken || undefined,
+      isLocalFile: tursoUrl.startsWith('file:'),
+    };
   }
 
-  if (dbInstance) {
+  // Strictly prohibit ephemeral /tmp fallback in production or on Vercel
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'TURSO_DATABASE_URL is required in production. Ephemeral /tmp SQLite storage is disabled to protect subscription, payment, and user data.'
+    );
+  }
+
+  const localOverride = process.env.AGENTPAPER_DB_PATH?.trim();
+  if (localOverride === ':memory:') {
+    return { url: ':memory:', isLocalFile: false };
+  }
+
+  const filePath = localOverride || path.join(process.cwd(), 'data', 'agentpaper.db');
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const normalizedUrl = filePath.startsWith('file:') ? filePath : `file:${filePath}`;
+  return { url: normalizedUrl, isLocalFile: true };
+}
+
+function makeExecutor(
+  runner: Client | Transaction,
+  serialize?: <R>(op: () => Promise<R>) => Promise<R>
+): DbExecutor {
+  const execOp = <R>(op: () => Promise<R>) => (serialize ? serialize(op) : op());
+
+  return {
+    async get<T = Record<string, unknown>>(
+      sql: string,
+      ...args: InValue[]
+    ): Promise<T | undefined> {
+      const res = await execOp(() => runner.execute({ sql, args }));
+      return res.rows[0] as unknown as T | undefined;
+    },
+    async all<T = Record<string, unknown>>(sql: string, ...args: InValue[]): Promise<T[]> {
+      const res = await execOp(() => runner.execute({ sql, args }));
+      return res.rows as unknown as T[];
+    },
+    async run(sql: string, ...args: InValue[]) {
+      const res = await execOp(() => runner.execute({ sql, args }));
+      return {
+        rowsAffected: res.rowsAffected,
+        lastInsertRowid: res.lastInsertRowid,
+      };
+    },
+    async exec(sql: string): Promise<void> {
+      await execOp(() => runner.executeMultiple(sql));
+    },
+  };
+}
+
+export async function getDb(): Promise<DbClient> {
+  const cfg = resolveLibsqlConfig();
+  const targetKey = `${cfg.url}|${cfg.authToken ?? ''}`;
+
+  if (wrappedClient && currentTargetKey === targetKey && initPromise) {
+    await initPromise;
+    return wrappedClient;
+  }
+
+  if (rawClient) {
     try {
-      dbInstance.close();
+      rawClient.close();
     } catch {
-      // ignore close errors on re-init
+      // ignore close errors
     }
-    dbInstance = null;
+    rawClient = null;
+    wrappedClient = null;
+    initPromise = null;
   }
 
-  if (targetPath !== ':memory:') {
-    const dir = path.dirname(targetPath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  }
+  const client = createClient({
+    url: cfg.url,
+    authToken: cfg.authToken,
+  });
 
-  const db = new DatabaseSync(targetPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  if (targetPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
-  }
+  // Serialize operations across single-connection transports (:memory: / local file)
+  // so concurrent Promise.all queries never collide with an open write transaction.
+  let queue: Promise<void> = Promise.resolve();
+  const serialize = <R>(op: () => Promise<R>): Promise<R> => {
+    const next = queue.then(op, op);
+    queue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  };
 
-  initSchema(db);
-  dbInstance = db;
-  currentDbPath = targetPath;
+  const base = makeExecutor(client, serialize);
+  const db: DbClient = {
+    ...base,
+    raw: client,
+    async transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T> {
+      return serialize(async () => {
+        const tx = await client.transaction('write');
+        try {
+          const result = await fn(makeExecutor(tx));
+          await tx.commit();
+          return result;
+        } catch (err) {
+          try {
+            await tx.rollback();
+          } catch {
+            // ignore rollback error if already closed
+          }
+          throw err;
+        }
+      });
+    },
+  };
+
+  rawClient = client;
+  wrappedClient = db;
+  currentTargetKey = targetKey;
+  initPromise = initSchema(db, cfg.isLocalFile);
+  await initPromise;
   return db;
 }
 
-export function resetDbForTests(): void {
-  if (dbInstance) {
-    try {
-      dbInstance.close();
-    } catch {
-      // ignore
-    }
-    dbInstance = null;
-    currentDbPath = null;
+export async function checkDbConnection(): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const db = await getDb();
+    const row = await db.get<{ ok: number }>('SELECT 1 AS ok');
+    return row?.ok === 1 ? { ok: true } : { ok: false, error: 'Unexpected probe result' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Database connection error' };
   }
 }
 
-function initSchema(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      email TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      name TEXT NOT NULL,
-      avatar_url TEXT NOT NULL DEFAULT '',
-      bio TEXT NOT NULL DEFAULT '',
-      roles_json TEXT NOT NULL DEFAULT '["client"]',
-      active_role TEXT NOT NULL DEFAULT 'client',
-      skills_json TEXT NOT NULL DEFAULT '[]',
-      portfolio_links_json TEXT NOT NULL DEFAULT '[]',
-      social_links_json TEXT NOT NULL DEFAULT '{}',
-      availability TEXT NOT NULL DEFAULT 'available',
-      contact_info_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
+export async function resetDbForTests(): Promise<void> {
+  if (rawClient) {
+    try {
+      rawClient.close();
+    } catch {
+      // ignore
+    }
+  }
+  rawClient = null;
+  wrappedClient = null;
+  currentTargetKey = null;
+  initPromise = null;
+}
 
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
+async function ensureColumn(
+  db: DbClient,
+  table: string,
+  column: string,
+  definition: string
+): Promise<void> {
+  const cols = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!cols.some((c) => c.name === column)) {
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
-    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+async function initSchema(db: DbClient, isLocalFile: boolean): Promise<void> {
+  await db.run('PRAGMA foreign_keys = ON');
+  if (isLocalFile) {
+    await db.run('PRAGMA journal_mode = WAL');
+  }
 
-    CREATE TABLE IF NOT EXISTS password_resets (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      token_hash TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      used_at TEXT,
-      created_at TEXT NOT NULL
-    );
+  await db.exec(SCHEMA_DDL);
 
-    CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(token_hash);
+  // Safe non-destructive column upgrades for existing pre-monetization databases
+  await ensureColumn(db, 'users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'agents', 'promoted', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'agents', 'views_count', 'INTEGER NOT NULL DEFAULT 0');
 
-    CREATE TABLE IF NOT EXISTS agents (
-      id TEXT PRIMARY KEY,
-      slug TEXT UNIQUE NOT NULL,
-      developer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      short_description TEXT NOT NULL,
-      overview TEXT NOT NULL,
-      problems_solved TEXT NOT NULL DEFAULT '',
-      use_cases_json TEXT NOT NULL DEFAULT '[]',
-      category TEXT NOT NULL,
-      avatar_style TEXT NOT NULL DEFAULT 'bot-blue',
-      accent_color TEXT NOT NULL DEFAULT 'soft-blue',
-      capabilities_json TEXT NOT NULL DEFAULT '[]',
-      tasks_completed_json TEXT NOT NULL DEFAULT '[]',
-      tools_json TEXT NOT NULL DEFAULT '[]',
-      pricing_model TEXT NOT NULL,
-      starting_price INTEGER,
-      currency TEXT NOT NULL DEFAULT 'USD',
-      delivery_estimate TEXT NOT NULL DEFAULT '3-5 days',
-      availability TEXT NOT NULL DEFAULT 'available',
-      demo_url TEXT NOT NULL DEFAULT '',
-      github_url TEXT NOT NULL DEFAULT '',
-      video_url TEXT NOT NULL DEFAULT '',
-      screenshots_json TEXT NOT NULL DEFAULT '[]',
-      contact_overrides_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'published',
-      featured INTEGER NOT NULL DEFAULT 0,
-      is_demo INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
+  await db.run(DEFAULT_SETTINGS_SQL, new Date().toISOString());
 
-    CREATE INDEX IF NOT EXISTS idx_agents_dev ON agents(developer_id);
-    CREATE INDEX IF NOT EXISTS idx_agents_category ON agents(category);
-    CREATE INDEX IF NOT EXISTS idx_agents_status ON agents(status);
-
-    CREATE TABLE IF NOT EXISTS reviews (
-      id TEXT PRIMARY KEY,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      rating INTEGER NOT NULL CHECK(rating >= 1 AND rating <= 5),
-      comment TEXT NOT NULL,
-      verified_account INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      UNIQUE(agent_id, author_id)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_reviews_agent ON reviews(agent_id);
-
-    CREATE TABLE IF NOT EXISTS tasks (
-      id TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL,
-      category TEXT NOT NULL,
-      expected_deliverables TEXT NOT NULL,
-      budget_range TEXT NOT NULL DEFAULT '',
-      desired_deadline TEXT NOT NULL DEFAULT '',
-      required_skills_json TEXT NOT NULL DEFAULT '[]',
-      reference_links_json TEXT NOT NULL DEFAULT '[]',
-      contact_preference TEXT NOT NULL,
-      contact_handle TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'open',
-      is_demo INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_tasks_client ON tasks(client_id);
-    CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category);
-
-    CREATE TABLE IF NOT EXISTS proposals (
-      id TEXT PRIMARY KEY,
-      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-      developer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
-      proposed_solution TEXT NOT NULL,
-      estimated_delivery TEXT NOT NULL,
-      proposed_price TEXT NOT NULL,
-      contact_details TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'submitted',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_proposals_task ON proposals(task_id);
-    CREATE INDEX IF NOT EXISTS idx_proposals_dev ON proposals(developer_id);
-
-    CREATE TABLE IF NOT EXISTS inquiries (
-      id TEXT PRIMARY KEY,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      client_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      developer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      subject TEXT NOT NULL,
-      message TEXT NOT NULL,
-      client_contact TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'sent',
-      developer_note TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_inquiries_dev ON inquiries(developer_id);
-    CREATE INDEX IF NOT EXISTS idx_inquiries_client ON inquiries(client_id);
-
-    CREATE TABLE IF NOT EXISTS saved_agents (
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (user_id, agent_id)
-    );
-  `);
+  await db.run(
+    `INSERT OR IGNORE INTO schema_migrations (version, name, applied_at)
+     VALUES (1, 'initial_agentpaper_monetization_libsql', ?)`,
+    new Date().toISOString()
+  );
 }

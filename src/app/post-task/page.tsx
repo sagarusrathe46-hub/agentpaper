@@ -319,7 +319,7 @@ export default function PostTaskPage() {
               type="text"
               value={budgetRange}
               onChange={(e) => setBudgetRange(e.target.value)}
-              placeholder="e.g. $250 - $500 or open to quotes"
+              placeholder="e.g. ₹5,000 - ₹10,000 or open to quotes"
               className="w-full rounded-xl border border-[#252525]/20 bg-white px-4 py-3 text-sm focus:border-[#4788F5] focus:outline-none"
             />
           </div>

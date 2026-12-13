@@ -12,7 +12,7 @@ import { loginSchema } from '@/lib/validation';
 
 export async function POST(req: Request) {
   try {
-    ensureSeedData();
+    await ensureSeedData();
     const body: unknown = await req.json().catch(() => null);
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
@@ -23,8 +23,8 @@ export async function POST(req: Request) {
     }
 
     const { email, password } = parsed.data;
-    const db = getDb();
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
+    const db = await getDb();
+    const row = await db.get<UserRow>('SELECT * FROM users WHERE email = ?', email);
 
     if (!row) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     }
 
     const user = mapUserRow(row);
-    const session = createSessionForUser(user.id);
+    const session = await createSessionForUser(user.id);
 
     const response = NextResponse.json({ user }, { status: 200 });
     setSessionCookie(response, session.rawToken, session.expiresAt);

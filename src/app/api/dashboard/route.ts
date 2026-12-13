@@ -8,6 +8,6 @@ export async function GET() {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const data = getDashboardData(user.id);
+  const data = await getDashboardData(user.id);
   return NextResponse.json({ user, ...data });
 }

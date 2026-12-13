@@ -26,11 +26,12 @@ export async function POST(req: Request) {
   }
 
   const d = parsed.data;
-  const db = getDb();
+  const db = await getDb();
 
-  const task = db
-    .prepare('SELECT id, client_id, status FROM tasks WHERE id = ?')
-    .get(d.taskId) as { id: string; client_id: string; status: string } | undefined;
+  const task = await db.get<{ id: string; client_id: string; status: string }>(
+    'SELECT id, client_id, status FROM tasks WHERE id = ?',
+    d.taskId
+  );
 
   if (!task || task.status === 'closed') {
     return NextResponse.json({ error: 'Task is not open for proposals' }, { status: 404 });
@@ -44,9 +45,10 @@ export async function POST(req: Request) {
 
   let verifiedAgentId: string | null = null;
   if (d.agentId) {
-    const agent = db
-      .prepare('SELECT id, developer_id FROM agents WHERE id = ?')
-      .get(d.agentId) as { id: string; developer_id: string } | undefined;
+    const agent = await db.get<{ id: string; developer_id: string }>(
+      'SELECT id, developer_id FROM agents WHERE id = ?',
+      d.agentId
+    );
     if (!agent || agent.developer_id !== user.id) {
       return NextResponse.json({ error: 'Selected agent is invalid' }, { status: 400 });
     }
@@ -56,13 +58,12 @@ export async function POST(req: Request) {
   const id = `prop_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.run(
     `INSERT INTO proposals (
       id, task_id, developer_id, agent_id, proposed_solution,
       estimated_delivery, proposed_price, contact_details, status,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)`,
     id,
     task.id,
     user.id,

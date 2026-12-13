@@ -14,10 +14,8 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const current = db
-    .prepare('SELECT * FROM tasks WHERE id = ?')
-    .get(id) as Record<string, unknown> | undefined;
+  const db = await getDb();
+  const current = await db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', id);
 
   if (!current) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
@@ -38,7 +36,7 @@ export async function PATCH(
   const d = parsed.data;
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.run(
     `UPDATE tasks SET
       title = ?,
       description = ?,
@@ -52,8 +50,7 @@ export async function PATCH(
       contact_handle = ?,
       status = ?,
       updated_at = ?
-    WHERE id = ? AND client_id = ?`
-  ).run(
+    WHERE id = ? AND client_id = ?`,
     d.title ?? String(current.title),
     d.description ?? String(current.description),
     d.category ?? String(current.category),
@@ -87,10 +84,11 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const existing = db
-    .prepare('SELECT client_id FROM tasks WHERE id = ?')
-    .get(id) as { client_id: string } | undefined;
+  const db = await getDb();
+  const existing = await db.get<{ client_id: string }>(
+    'SELECT client_id FROM tasks WHERE id = ?',
+    id
+  );
 
   if (!existing) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 });
@@ -99,6 +97,6 @@ export async function DELETE(
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  db.prepare('DELETE FROM tasks WHERE id = ? AND client_id = ?').run(id, user.id);
+  await db.run('DELETE FROM tasks WHERE id = ? AND client_id = ?', id, user.id);
   return NextResponse.json({ ok: true });
 }

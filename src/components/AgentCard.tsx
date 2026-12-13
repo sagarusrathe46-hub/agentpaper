@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Bookmark, Star } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Crown, Star } from 'lucide-react';
+import { formatAgentPrice } from '@/lib/currency';
 import type { AgentListing } from '@/lib/marketplace';
 import { ACCENT_COLORS } from '@/lib/constants';
 import { AgentAvatar } from './AgentAvatar';
@@ -41,14 +42,7 @@ export function AgentCard({
   const avail =
     AVAILABILITY_BADGES[agent.availability] ?? AVAILABILITY_BADGES.available!;
 
-  const priceDisplay =
-    agent.pricingModel === 'custom' || agent.startingPrice === null
-      ? 'Custom quote'
-      : agent.pricingModel === 'hourly'
-        ? `From $${agent.startingPrice}/hr`
-        : agent.pricingModel === 'subscription'
-          ? `From $${agent.startingPrice}/mo`
-          : `From $${agent.startingPrice}`;
+  const priceDisplay = formatAgentPrice(agent.pricingModel, agent.startingPrice);
 
   const handleBookmark = async () => {
     const res = await fetch(`/api/agents/${agent.id}/save`, { method: 'POST' });
@@ -84,14 +78,29 @@ export function AgentCard({
                       Featured
                     </span>
                   )}
+                  {agent.promoted && (
+                    <span className="font-mono-label rounded-md border border-[#252525]/20 bg-[#C8EF79] px-1.5 py-0.5 text-[10px] font-semibold text-[#252525]">
+                      Promoted
+                    </span>
+                  )}
                 </div>
                 <h3 className="mt-1 break-words text-lg font-bold tracking-tight text-[#252525]">
                   <Link href={`/agents/${agent.slug}`} className="hover:text-[#4788F5]">
                     {agent.name}
                   </Link>
                 </h3>
-                <p className="truncate text-xs text-[#252525]/65">
-                  by <span className="font-medium text-[#252525]">{agent.developerName}</span>
+                <p className="flex items-center gap-1 truncate text-xs text-[#252525]/65">
+                  <span>
+                    by <span className="font-medium text-[#252525]">{agent.developerName}</span>
+                  </span>
+                  {agent.developerIsPremium && (
+                    <span
+                      title="Premium Developer"
+                      className="inline-flex items-center gap-0.5 rounded bg-[#B9D9FF] px-1.5 py-0.5 text-[9px] font-bold text-[#252525]"
+                    >
+                      <Crown className="h-2.5 w-2.5" /> PRO
+                    </span>
+                  )}
                 </p>
               </div>
             </div>

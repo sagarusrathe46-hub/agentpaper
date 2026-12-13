@@ -17,6 +17,7 @@ export interface UserRow {
   bio: string;
   roles_json: string;
   active_role: string;
+  is_admin?: number;
   skills_json: string;
   portfolio_links_json: string;
   social_links_json: string;
@@ -34,6 +35,7 @@ export interface AuthenticatedUser {
   bio: string;
   roles: UserRole[];
   activeRole: UserRole;
+  isAdmin: boolean;
   skills: string[];
   portfolioLinks: string[];
   socialLinks: {
@@ -63,6 +65,16 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
+export function isEmailConfiguredAdmin(email: string): boolean {
+  const raw = process.env.ADMIN_EMAILS ?? '';
+  if (!raw.trim()) return false;
+  const list = raw
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(email.trim().toLowerCase());
+}
+
 export function mapUserRow(row: UserRow): AuthenticatedUser {
   const parsedRoles = parseJsonArray(row.roles_json).filter(
     (r): r is UserRole => r === 'client' || r === 'developer'
@@ -84,6 +96,7 @@ export function mapUserRow(row: UserRow): AuthenticatedUser {
     bio: row.bio,
     roles,
     activeRole,
+    isAdmin: Number(row.is_admin ?? 0) === 1 || isEmailConfiguredAdmin(row.email),
     skills: parseJsonArray(row.skills_json),
     portfolioLinks: parseJsonArray(row.portfolio_links_json),
     socialLinks: parseJsonObject<AuthenticatedUser['socialLinks']>(row.social_links_json, {}),
@@ -93,16 +106,22 @@ export function mapUserRow(row: UserRow): AuthenticatedUser {
   };
 }
 
-export function createSessionForUser(userId: string): { rawToken: string; expiresAt: string } {
-  const db = getDb();
+export async function createSessionForUser(
+  userId: string
+): Promise<{ rawToken: string; expiresAt: string }> {
+  const db = await getDb();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawToken);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_DURATION_MS).toISOString();
 
-  db.prepare(
-    'INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
-  ).run(tokenHash, userId, expiresAt, now.toISOString());
+  await db.run(
+    'INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
+    tokenHash,
+    userId,
+    expiresAt,
+    now.toISOString()
+  );
 
   return { rawToken, expiresAt };
 }
@@ -127,36 +146,36 @@ export function clearSessionCookie(response: NextResponse): void {
   });
 }
 
-export function deleteSessionByToken(rawToken: string): void {
-  const db = getDb();
+export async function deleteSessionByToken(rawToken: string): Promise<void> {
+  const db = await getDb();
   const tokenHash = hashToken(rawToken);
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash);
+  await db.run('DELETE FROM sessions WHERE id = ?', tokenHash);
 }
 
-export function getUserById(userId: string): AuthenticatedUser | null {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as
-    | UserRow
-    | undefined;
+export async function getUserById(userId: string): Promise<AuthenticatedUser | null> {
+  const db = await getDb();
+  const row = await db.get<UserRow>('SELECT * FROM users WHERE id = ?', userId);
   if (!row) return null;
   return mapUserRow(row);
 }
 
-export function getUserBySessionToken(rawToken: string | undefined | null): AuthenticatedUser | null {
+export async function getUserBySessionToken(
+  rawToken: string | undefined | null
+): Promise<AuthenticatedUser | null> {
   if (!rawToken || rawToken.length < 16) {
     return null;
   }
-  const db = getDb();
+  const db = await getDb();
   const tokenHash = hashToken(rawToken);
   const nowIso = new Date().toISOString();
 
-  const row = db
-    .prepare(
-      `SELECT u.* FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.id = ? AND s.expires_at > ?`
-    )
-    .get(tokenHash, nowIso) as UserRow | undefined;
+  const row = await db.get<UserRow>(
+    `SELECT u.* FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.id = ? AND s.expires_at > ?`,
+    tokenHash,
+    nowIso
+  );
 
   if (!row) {
     return null;
@@ -170,17 +189,24 @@ export async function getSessionUser(): Promise<AuthenticatedUser | null> {
   return getUserBySessionToken(token);
 }
 
-export function createPasswordResetToken(userId: string): { rawToken: string; expiresAt: string } {
-  const db = getDb();
+export async function createPasswordResetToken(
+  userId: string
+): Promise<{ rawToken: string; expiresAt: string }> {
+  const db = await getDb();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawToken);
   const id = crypto.randomUUID();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + RESET_DURATION_MS).toISOString();
 
-  db.prepare(
-    'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
-  ).run(id, userId, tokenHash, expiresAt, now.toISOString());
+  await db.run(
+    'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+    id,
+    userId,
+    tokenHash,
+    expiresAt,
+    now.toISOString()
+  );
 
   return { rawToken, expiresAt };
 }
@@ -189,30 +215,33 @@ export async function consumePasswordResetToken(
   rawToken: string,
   newPassword: string
 ): Promise<boolean> {
-  const db = getDb();
+  const db = await getDb();
   const tokenHash = hashToken(rawToken);
   const nowIso = new Date().toISOString();
 
-  const row = db
-    .prepare(
-      `SELECT id, user_id FROM password_resets
-       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`
-    )
-    .get(tokenHash, nowIso) as { id: string; user_id: string } | undefined;
+  const row = await db.get<{ id: string; user_id: string }>(
+    `SELECT id, user_id FROM password_resets
+     WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+    tokenHash,
+    nowIso
+  );
 
   if (!row) {
     return false;
   }
 
   const newHash = await hashPassword(newPassword);
-  db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(
-    newHash,
-    nowIso,
-    row.user_id
-  );
-  db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(nowIso, row.id);
-  // Invalidate existing sessions on password reset
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
+  await db.transaction(async (tx) => {
+    await tx.run(
+      'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
+      newHash,
+      nowIso,
+      row.user_id
+    );
+    await tx.run('UPDATE password_resets SET used_at = ? WHERE id = ?', nowIso, row.id);
+    // Invalidate existing sessions on password reset
+    await tx.run('DELETE FROM sessions WHERE user_id = ?', row.user_id);
+  });
 
   return true;
 }

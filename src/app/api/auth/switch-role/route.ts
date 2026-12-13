@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionUser, getUserById } from '@/lib/auth';
 import { getDb } from '@/lib/db';
+import { ensureDeveloperSubscription } from '@/lib/monetization';
 
 const switchRoleSchema = z.object({
   role: z.enum(['client', 'developer']),
@@ -24,12 +25,20 @@ export async function POST(req: Request) {
     ? user.roles
     : [...user.roles, targetRole];
 
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
-  db.prepare(
-    'UPDATE users SET roles_json = ?, active_role = ?, updated_at = ? WHERE id = ?'
-  ).run(JSON.stringify(nextRoles), targetRole, now, user.id);
+  await db.run(
+    'UPDATE users SET roles_json = ?, active_role = ?, updated_at = ? WHERE id = ?',
+    JSON.stringify(nextRoles),
+    targetRole,
+    now,
+    user.id
+  );
 
-  const updated = getUserById(user.id);
+  if (targetRole === 'developer') {
+    await ensureDeveloperSubscription(user.id);
+  }
+
+  const updated = await getUserById(user.id);
   return NextResponse.json({ user: updated });
 }

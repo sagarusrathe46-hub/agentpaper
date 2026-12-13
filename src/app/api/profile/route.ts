@@ -20,7 +20,7 @@ export async function PATCH(req: Request) {
   }
 
   const data = parsed.data;
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
 
   const nextName = data.name ?? user.name;
@@ -44,7 +44,7 @@ export async function PATCH(req: Request) {
   const nextAvailability = data.availability ?? user.availability;
   const nextContact = data.contactInfo ?? user.contactInfo;
 
-  db.prepare(
+  await db.run(
     `UPDATE users SET
       name = ?,
       avatar_url = ?,
@@ -55,8 +55,7 @@ export async function PATCH(req: Request) {
       availability = ?,
       contact_info_json = ?,
       updated_at = ?
-    WHERE id = ?`
-  ).run(
+    WHERE id = ?`,
     nextName,
     nextAvatar,
     nextBio,
@@ -69,6 +68,6 @@ export async function PATCH(req: Request) {
     user.id
   );
 
-  const updated = getUserById(user.id);
+  const updated = await getUserById(user.id);
   return NextResponse.json({ user: updated });
 }

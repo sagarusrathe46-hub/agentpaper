@@ -18,10 +18,11 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const inquiry = db
-    .prepare('SELECT id, developer_id, developer_note FROM inquiries WHERE id = ?')
-    .get(id) as { id: string; developer_id: string; developer_note: string } | undefined;
+  const db = await getDb();
+  const inquiry = await db.get<{ id: string; developer_id: string; developer_note: string }>(
+    'SELECT id, developer_id, developer_note FROM inquiries WHERE id = ?',
+    id
+  );
 
   if (!inquiry) {
     return NextResponse.json({ error: 'Inquiry not found' }, { status: 404 });
@@ -36,9 +37,8 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid inquiry update' }, { status: 400 });
   }
 
-  db.prepare(
-    'UPDATE inquiries SET status = ?, developer_note = ?, updated_at = ? WHERE id = ?'
-  ).run(
+  await db.run(
+    'UPDATE inquiries SET status = ?, developer_note = ?, updated_at = ? WHERE id = ?',
     parsed.data.status,
     parsed.data.developerNote ?? inquiry.developer_note,
     new Date().toISOString(),

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "expire-monetization": {
+      "schedule": "0 * * * *",
+      "path": "/api/cron/expire",
+      "requestMethod": "GET"
+    }
+  }
+}
